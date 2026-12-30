@@ -70,9 +70,9 @@ curl / PowerShell
   → 直接返回 { reply }
 ```
 
-### 3.3 当前本机联调拓扑（临时）
+### 3.3 首轮本机联调拓扑（临时，已暂停）
 
-为避免把 Mock 模式下的 `/dev/simulate` 通过公网暴露，当前本机同时运行两个服务实例：
+为避免把 Mock 模式下的 `/dev/simulate` 通过公网暴露，首轮联调时本机使用两个服务实例；本轮结束后已停止公网入口实例和隧道，恢复时按下表重新启动：
 
 | 实例 | 监听 | 模式来源 | 用途 | 公网可达 |
 | --- | --- | --- | --- | --- |
@@ -82,7 +82,7 @@ curl / PowerShell
 说明：
 
 - Node 的 `process.loadEnvFile` 不会覆盖已存在的进程环境变量，因此 3100 实例可用环境变量覆盖 `NODE_ENV` 和 `PORT`，同时继续读取 `.env` 里的 `WECOM_ENABLED`、`LLM_PROVIDER` 等配置。
-- 3100 实例当前 `WECOM_ENABLED=false`，因此真实回调路由仍为 404，且 `/dev/simulate` 也不存在；填好企微凭据后修改 `.env` 并重启该实例即可启用真实回调，不需要重启隧道。
+- 本轮 3100 实例启动时 `WECOM_ENABLED=false`，因此真实回调路由为 404，且 `/dev/simulate` 也不存在；填好企微凭据后修改 `.env` 并重启该实例即可启用真实回调。
 - 两个实例不共享内存状态；仅公网入口实例处理真实回调。该双实例拓扑仅用于首轮真实联调，不是生产部署方案。
 
 ## 4. 技术栈
@@ -167,8 +167,8 @@ npm start          # node dist/server.js
 - 本机 `cloudflared` 版本：`2026.12.2`，来自 Cloudflare 官方发布，已通过 Windows Authenticode 签名校验（签名者 `Cloudflare, Inc.`）。
 - 本地路径：`%LOCALAPPDATA%\wocom-smart-customer\bin\cloudflared.exe`（不在仓库中）。
 - SHA-256：`6957105ACAF646BD45A85F651057BDE93738A7124DC41D6324F8ABFE530A7264`。
-- 当前隧道模式：**Cloudflare Quick Tunnel（临时、免账号）**，指向本机 `http://127.0.0.1:3100`。
-- 当前命令：
+- 本轮采用的隧道模式：**Cloudflare Quick Tunnel（临时、免账号）**，指向本机 `http://127.0.0.1:3100`；隧道进程已随本轮暂停而停止。
+- 启动命令（恢复时复用）：
 
 ```powershell
 & "$env:LOCALAPPDATA\wocom-smart-customer\bin\cloudflared.exe" `
@@ -177,12 +177,14 @@ npm start          # node dist/server.js
 
 > 注意：当前使用的是 Quick Tunnel，不是 Named Tunnel。Named Tunnel 需要 Cloudflare 账号和自有域名，尚未启用；具备条件后按下节升级。
 
-### 8.2 当前入口地址与本轮状态
+### 8.2 临时入口与本轮状态
 
-- 临时公网地址：`https://doug-obtained-legends-herbs.trycloudflare.com`（每次重启隧道都会变化）。
-- 回调 URL（待管理员填写）：`https://doug-obtained-legends-herbs.trycloudflare.com/webhooks/wecom/kf`
-- 当前状态（2026-12-30 19:07 CST）：`cloudflared` 已成功注册隧道连接，域名约在启动 11 分钟后由公共 DNS 解析到 Cloudflare 边缘 IP；经 Cloudflare 边缘访问 `/healthz` 返回 200，外部网络访问同样返回 200；`POST /dev/simulate` 返回 404。企微尚未启用，因此回调路由目前按预期返回 404。
+- 上一轮临时公网地址（已失效）：`https://doug-obtained-legends-herbs.trycloudflare.com`。每次重启隧道都会生成新地址，旧地址不可继续使用。
+- 上一轮回调 URL（已失效，未在企微后台保存）：`https://doug-obtained-legends-herbs.trycloudflare.com/webhooks/wecom/kf`
+- 当前状态（2026-12-30 19:08 CST）：**本轮联调暂停**。已停止 Quick Tunnel 进程和 3100 端口公网入口实例；3000 端口本地 Mock 开发服务未停止。等待企微配置和管理员配合后恢复。
+- 本轮验证记录：`cloudflared` 已成功注册隧道连接，域名约在启动 11 分钟后由公共 DNS 解析到 Cloudflare 边缘 IP；经 Cloudflare 边缘访问 `/healthz` 返回 200，外部网络访问同样返回 200；`POST /dev/simulate` 返回 404；企微未启用时 `/webhooks/wecom/kf` 返回 404。
 - 2026-12-30 已知问题：Cloudflare 社区反馈新 Quick Tunnel 域名可能延迟数分钟到十余分钟才出现在 DNS；期间会出现 NXDOMAIN。处理方式是保持隧道进程运行、避免反复重启，等公共 DNS 能解析后再验证/配置回调。参见 [cloudflared issue #1835](https://github.com/cloudflare/cloudflared/issues/1835)。
+- 恢复步骤：确认 `.env` 凭据完整 → 重新启动 3100 公网入口实例 → 启动新的 Quick Tunnel → 等公共 DNS 解析并验证 `/healthz` → 从隧道日志取得新 URL，交给管理员填入并保存回调配置 → 更新本节记录。
 
 ### 8.3 引入原因与风险
 
