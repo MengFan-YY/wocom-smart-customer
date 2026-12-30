@@ -1,0 +1,10 @@
+{
+  "name": "wocom-smart-customer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "基于企业微信（微信客服）能力的 AI 智能客服",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}
