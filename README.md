@@ -155,6 +155,28 @@ npm start
 - `npm test` 使用 Node 内置测试运行器，不访问真实网络，覆盖官方向量加解密、回调验签、模式切换、分页、去重、慢模型不阻塞回调应答、API 客户端与模型适配器。
 - `npm run build` 输出到 `dist/`，`npm start` 运行编译后的服务。
 
+## AI 辅助技能（Agent Skills）
+
+本项目全量引入了 [mattpocock/skills](https://github.com/mattpocock/skills)（MIT），这些是给编程 agent 使用的工作流技能，**不参与 Node 服务运行，也不属于运行时依赖**。
+
+- 技能目录：`.agents/skills/`（39 个技能）
+- 锁文件：`skills-lock.json`（version 2），来源固定在提交 `558baad362af1352fb24c7998d758ba15ed8d581`
+- 安装工具：`skills@1.13.1`，安装时关闭遥测
+- 当前 `skills` CLI 列出的目标 agent：Codex、GitHub Copilot（读取项目 `.agents/skills` 的其它客户端也可使用）
+- **DeepSeek Harness 当前 profile 尚未启用文件系统技能提供方**，所以本机会话的 `skill` 工具暂时无法加载这些项目技能；需要单独在 DSH profile 中启用 `@deepseek-ai/dsh-skill-filesystem`，属于额外的 DSH 配置变更。
+- 部分技能（24 个）设置了 `disable-model-invocation: true`，不会被模型自动调用，需要显式调用。
+- `setup-matt-pocock-skills` 等初始化技能本次未运行；它们会引入额外的文档/流程配置，使用前应单独确认。
+
+固定版本更新命令（执行前先查看上游差异）：
+
+```powershell
+$env:DISABLE_TELEMETRY='1'
+$env:DO_NOT_TRACK='1'
+npx --yes skills@1.13.1 update
+```
+
+详细清单、验证记录和取舍见 [技术设计文档](./TECHNICAL_DESIGN.md) 的“Agent 技能工具链”章节。
+
 ## 首版已知限制
 
 - 单进程运行；cursor 和已处理 `msgid` 只保存在内存中。
@@ -185,8 +207,10 @@ npm start
 │       └── xml.ts        # 回调 XML 读取
 ├── test/
 ├── docs/
+├── .agents/skills/       # Matt Pocock Agent Skills（39 个，AI 工具使用）
 ├── .env.example
 ├── PRODUCT_DESIGN.md
 ├── TECHNICAL_DESIGN.md
+├── skills-lock.json      # Agent Skills 来源与完整性锁
 └── AGENTS.md
 ```

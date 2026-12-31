@@ -1,7 +1,7 @@
 # 技术设计文档：企业微信 AI 智能客服（薄 MVP）
 
 > 文档状态：随实现持续更新  
-> 版本：v0.4
+> 版本：v0.5
 > 更新日期：2026-12-31
 > 关联文档：[产品设计文档](./PRODUCT_DESIGN.md) · [微信客服接入指南](./docs/wecom-kf-setup.md) · [README](./README.md)
 
@@ -269,7 +269,36 @@ npm run build
 3. 需要稳定测试或上线时，升级 Named Tunnel 或部署到公网服务器；
 4. 再按产品阶段补持久化、失败重试、状态追踪、业务提示词和知识库。
 
-## 12. 技术决策与变更记录
+## 12. Agent 技能工具链
+
+- **用途**：为编程 agent 引入 Matt Pocock 的工程工作流技能，只影响 AI 助手的工作方式，不进入项目运行时依赖或业务代码。
+- **来源**：[mattpocock/skills](https://github.com/mattpocock/skills)（MIT 许可证），固定提交 `558baad362af1352fb24c7998d758ba15ed8d581`（2026-12-28）。
+- **安装器**：`skills@1.13.1`，仅用于安装和更新技能，不是项目依赖。
+- **安装位置**：项目根 `.agents/skills/`，共 39 个技能：
+  - engineering（20）：ask-matt、code-review、codebase-design、diagnosing-bugs、domain-modeling、grill-with-docs、implement、implement-spec、improve-codebase-architecture、pr、prototype、research、retro、setup-matt-pocock-skills、tdd、to-spec、to-tickets、triage、wayfinder、wizard
+  - productivity（7）：grill-me、grilling、handoff、teach、to-questionnaire、wait-what、writing-for-agents
+  - in-progress（9）：claude-handoff、ea、loop-me、perfect-docs、setup-ts-deep-modules、software-factory、writing-beats、writing-fragments、writing-shape
+  - misc（3）：git-guardrails-claude-code、migrate-to-shoehorn、scaffold-exercises
+- **锁文件**：根目录 `skills-lock.json`（version 2），39 条记录均指向 `mattpocock/skills`、GitHub 来源、同一固定提交，并保存 `computedHash`；应随代码提交。
+- **安装命令**：
+
+```powershell
+$env:DISABLE_TELEMETRY='1'
+$env:DO_NOT_TRACK='1'
+npx --yes skills@1.13.1 add mattpocock/skills@558baad362af1352fb24c7998d758ba15ed8d581 -a universal --skill '*' --copy --no-gitignore -y
+```
+
+- **安装模式**：全量选择（`--skill '*'`、无排除项）、`-a universal`、复制文件（`--copy`）、不改 `.gitignore`、关闭遥测、跳过交互提示；未使用 `--all`（避免写入其它 agent 目录），未使用 `--bypass-audit` 绕过安全审计。
+- **内容清点**：39 个技能目录、114 个文件、约 326 KB；每个技能均有带 `name` 与 `description` 的 `SKILL.md`；24 个设置了 `disable-model-invocation: true`，15 个可由模型自动调用。含 3 个 `.sh` 模板/钩子脚本和 1 个 `.cjs` 配置模板，只做了静态查看，未执行。未运行 `setup-matt-pocock-skills` 等技能正文中的初始化命令。
+- **运行时隔离**：`package.json`、`package-lock.json`、`.gitignore` 和业务源码均未改动；技能文件不参与 `npm run build` 或 Node 服务启动。
+- **DSH 验证（未通过）**：已安装的 DSH 0.4.0-rc.2 中，`@deepseek-ai/dsh-skill-filesystem` 的默认项目根包含 `.agents/skills`；但当前 `desktop` profile 下未成功加载已安装技能：当前会话 `skill("tdd")` 与新建子代理均返回 `skill "tdd" is unknown or no longer available`。从安装配置看，该 profile 未启用文件系统技能提供方。要让 DSH 使用这些技能，需要另行启用 `@deepseek-ai/dsh-skill-filesystem`（属于 DSH profile 配置变更，本次未执行）。
+- **当前可用面**：`skills` CLI 列出 Codex、GitHub Copilot 为安装目标；这些读取 `.agents/skills` 的编程 agent 可使用。其他支持 Agent Skills 且读取项目 `.agents/skills` 的客户端也可使用；DSH 需先完成上面的 profile 启用。
+- **更新与使用**：
+  - 更新技能前先查看差异，再执行 `npx --yes skills@1.13.1 update`，同时提交更新后的 `.agents/skills` 与 `skills-lock.json`。
+  - `disable-model-invocation: true` 的技能不会被模型自动召唤，需要由用户在支持该能力的 agent 中显式调用。
+  - 技能正文可能要求额外工作流或文档操作；与现有 `AGENTS.md`/项目规范冲突时，需单独决策是否采用，不能自动执行初始化类技能。
+
+## 13. 技术决策与变更记录
 
 | 日期 | 编号 | 变更/决策 | 原因与影响 |
 | --- | --- | --- | --- |
@@ -281,5 +310,6 @@ npm run build
 | 2026-12-30 | TD-006 | 公网入口使用独立进程（`NODE_ENV=production`、3100 端口），与 3000 端口本地 Mock 开发实例分离 | 避免将 `/dev/simulate` 暴露到公网；真实回调只经 3100 进入。属于首轮联调的临时拓扑 |
 | 2026-12-31 | TD-007 | 记录企业微信后台的强制配置依赖并重排接入步骤：配置接收消息服务器 URL/可信域名 → 企业可信 IP → 可调用接口的应用 → API 管理的客服账号 | 后台实际校验导致“先选可调用应用”会提示未配置可信 IP，而可信 IP 又要求先有接收 URL/可信域名；接入指南已据此调整 |
 | 2026-12-31 | TD-008 | 停止将免费随机隧道域名用于真实微信客服回调；后续须使用备案主体与企业一致或有关联的域名，并准备公网服务器部署或绑定该域名的 Named Tunnel | 企业微信实测拦截 trycloudflare.com / lhr.life 回调 URL：域名主体校验未通过；该限制与隧道稳定性无关，需企业域名与 IT/部署条件 |
+| 2026-12-31 | TD-009 | 全量引入 mattpocock/skills 的 39 个 Agent Skills 到项目 `.agents/skills/`，以 skills@1.13.1 锁定来源提交 `558baad…` 并提交 `skills-lock.json` | 为支持的编程 agent 提供工程工作流；不改变 Node 运行时依赖与业务代码。当前 DSH desktop profile 未启用文件系统技能提供方，DSH 尚不能加载；需单独做 profile 配置变更 |
 
 后续新增技术变更时，按相同格式追加记录，并同步更新本文相关章节。
