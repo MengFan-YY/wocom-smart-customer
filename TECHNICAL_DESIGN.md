@@ -1,8 +1,8 @@
 # 技术设计文档：企业微信 AI 智能客服（薄 MVP）
 
 > 文档状态：随实现持续更新  
-> 版本：v0.2  
-> 更新日期：2026-12-30  
+> 版本：v0.3
+> 更新日期：2026-12-31
 > 关联文档：[产品设计文档](./PRODUCT_DESIGN.md) · [微信客服接入指南](./docs/wecom-kf-setup.md) · [README](./README.md)
 
 ## 1. 文档目的与维护规则
@@ -70,19 +70,19 @@ curl / PowerShell
   → 直接返回 { reply }
 ```
 
-### 3.3 首轮本机联调拓扑（临时，已暂停）
+### 3.3 本机联调拓扑（临时，进行中）
 
-为避免把 Mock 模式下的 `/dev/simulate` 通过公网暴露，首轮联调时本机使用两个服务实例；本轮结束后已停止公网入口实例和隧道，恢复时按下表重新启动：
+为避免把 Mock 模式下的 `/dev/simulate` 通过公网暴露，联调时本机使用两个服务实例。2026-12-31 已恢复联调：3000 仍为本地 Mock 开发实例；3100 已按 `.env` 中的真实模式凭据重启（模型仍为 Mock）；Cloudflare Quick Tunnel 因 429 限流暂未建立公网入口。
 
 | 实例 | 监听 | 模式来源 | 用途 | 公网可达 |
 | --- | --- | --- | --- | --- |
-| 本地开发实例 | `127.0.0.1:3000` | `.env`（development、mock） | 本地模拟测试 | 否 |
-| 公网入口实例 | `127.0.0.1:3100` | 环境变量覆盖 `NODE_ENV=production`、`PORT=3100`、`HOST=127.0.0.1`，其余读取 `.env` | 接收 Cloudflare 转发的企业微信回调 | 是，经 Cloudflare Tunnel |
+| 本地开发实例 | `127.0.0.1:3000` | 启动时读取的旧 `.env`（development、mock；之后修改 `.env` 未重启） | 本地模拟测试 | 否 |
+| 公网入口实例 | `127.0.0.1:3100` | 环境变量覆盖 `NODE_ENV=production`、`PORT=3100`、`HOST=127.0.0.1`；`WECOM_ENABLED` 等来自 `.env`（当前 `true`、Mock 模型） | 接收 Cloudflare 转发的企业微信回调 | 预期经 Cloudflare Tunnel；当前因 429 未建立 |
 
 说明：
 
 - Node 的 `process.loadEnvFile` 不会覆盖已存在的进程环境变量，因此 3100 实例可用环境变量覆盖 `NODE_ENV` 和 `PORT`，同时继续读取 `.env` 里的 `WECOM_ENABLED`、`LLM_PROVIDER` 等配置。
-- 本轮 3100 实例启动时 `WECOM_ENABLED=false`，因此真实回调路由为 404，且 `/dev/simulate` 也不存在；填好企微凭据后修改 `.env` 并重启该实例即可启用真实回调。
+- 3100 实例已于 2026-12-31 按 `.env` 的 `WECOM_ENABLED=true` 重启为真实模式，模型为 `LLM_PROVIDER=mock`；本地验证 `/healthz` 返回 200、`/dev/simulate` 返回 404、无参数回调 GET 返回 400（真实回调路由已激活）。
 - 两个实例不共享内存状态；仅公网入口实例处理真实回调。该双实例拓扑仅用于首轮真实联调，不是生产部署方案。
 
 ## 4. 技术栈
@@ -140,6 +140,7 @@ npm start          # node dist/server.js
 ## 6. 微信客服接入
 
 - **凭据**：企业 CorpID + 专用自建应用 Secret（不是旧版系统应用 Secret）。后台需把自建应用配置为微信客服“可调用接口的应用”，并将专用测试客服账号交给 API 管理。
+- **后台配置顺序**：接收消息服务器 URL（或可信域名）→ 企业可信 IP → 可调用接口的应用 → API 管理的客服账号。顺序颠倒会分别出现“未配置可信 IP”或“请先设置可信域名/接收消息服务器 URL”的提示，详见接入指南。
 - **回调**：`kf_msg_or_event` 只是事件通知，不包含消息正文；正文通过 `sync_msg` 拉取。服务端解析出 `Token` 与 `OpenKfId` 后入队处理。
 - **签名与加解密**：SHA1 字典序拼接签名；AES-256-CBC、32 字节 PKCS#7 填充；解密后校验 `receiveid == CorpID`。实现遵循官方[加解密方案](https://developer.work.weixin.qq.com/document/path/90968)。
 - **异步应答**：回调 POST 在入队后立即返回 `success`，不在请求内等待模型；GET 验证同步完成，返回无 BOM/换行的明文。
@@ -167,7 +168,7 @@ npm start          # node dist/server.js
 - 本机 `cloudflared` 版本：`2026.12.2`，来自 Cloudflare 官方发布，已通过 Windows Authenticode 签名校验（签名者 `Cloudflare, Inc.`）。
 - 本地路径：`%LOCALAPPDATA%\wocom-smart-customer\bin\cloudflared.exe`（不在仓库中）。
 - SHA-256：`6957105ACAF646BD45A85F651057BDE93738A7124DC41D6324F8ABFE530A7264`。
-- 本轮采用的隧道模式：**Cloudflare Quick Tunnel（临时、免账号）**，指向本机 `http://127.0.0.1:3100`；隧道进程已随本轮暂停而停止。
+- 使用的隧道模式：**Cloudflare Quick Tunnel（临时、免账号）**，指向本机 `http://127.0.0.1:3100`。
 - 启动命令（恢复时复用）：
 
 ```powershell
@@ -181,10 +182,11 @@ npm start          # node dist/server.js
 
 - 上一轮临时公网地址（已失效）：`https://doug-obtained-legends-herbs.trycloudflare.com`。每次重启隧道都会生成新地址，旧地址不可继续使用。
 - 上一轮回调 URL（已失效，未在企微后台保存）：`https://doug-obtained-legends-herbs.trycloudflare.com/webhooks/wecom/kf`
-- 当前状态（2026-12-30 19:08 CST）：**本轮联调暂停**。已停止 Quick Tunnel 进程和 3100 端口公网入口实例；3000 端口本地 Mock 开发服务未停止。等待企微配置和管理员配合后恢复。
-- 本轮验证记录：`cloudflared` 已成功注册隧道连接，域名约在启动 11 分钟后由公共 DNS 解析到 Cloudflare 边缘 IP；经 Cloudflare 边缘访问 `/healthz` 返回 200，外部网络访问同样返回 200；`POST /dev/simulate` 返回 404；企微未启用时 `/webhooks/wecom/kf` 返回 404。
+- 当前状态（2026-12-31 15:10 CST）：**恢复联调中，等待 Cloudflare Quick Tunnel 限流解除**。3100 实例已以真实模式运行、模型为 Mock；`.env` 中四项企微凭据已填写并通过格式校验；3000 端口本地 Mock 开发实例保持运行。当前尚无有效的公网回调 URL。
+- 2026-12-31 限流记录：15:00:26、15:02:06、15:08:30 CST 三次创建 Quick Tunnel 均在 provisioning 阶段返回 `HTTP 429`；按约 10/20/30 分钟退避等待后再试。该问题为 Cloudflare 无账号 Quick Tunnel 的 IP 级创建限流，不代表应用配置错误。
+- 2026-12-30 已验证记录：`cloudflared` 曾成功注册隧道连接，域名约在启动 11 分钟后由公共 DNS 解析到 Cloudflare 边缘 IP；经 Cloudflare 边缘与外部网络访问 `/healthz` 均返回 200，`POST /dev/simulate` 返回 404；当时企微未启用，回调路由按预期返回 404。
 - 2026-12-30 已知问题：Cloudflare 社区反馈新 Quick Tunnel 域名可能延迟数分钟到十余分钟才出现在 DNS；期间会出现 NXDOMAIN。处理方式是保持隧道进程运行、避免反复重启，等公共 DNS 能解析后再验证/配置回调。参见 [cloudflared issue #1835](https://github.com/cloudflare/cloudflared/issues/1835)。
-- 恢复步骤：确认 `.env` 凭据完整 → 重新启动 3100 公网入口实例 → 启动新的 Quick Tunnel → 等公共 DNS 解析并验证 `/healthz` → 从隧道日志取得新 URL，交给管理员填入并保存回调配置 → 更新本节记录。
+- 后续步骤：Quick Tunnel 分配新 URL → 等待公共 DNS 解析并验证 `/healthz` → 管理员在「设置 API 接收」填入 `https://<新域名>/webhooks/wecom/kf` 并保存，服务返回验签成功 → 在应用「企业可信 IP」加入当前出口 IP → 回到「可调用接口的应用」选择自建应用 → 将专用测试客服账号加入 API 管理 → 获取客服二维码/链接并用微信测试。
 
 ### 8.3 引入原因与风险
 
@@ -195,9 +197,9 @@ npm start          # node dist/server.js
 - 无可用性保证，URL 每次重启变化；仅用于测试，不用于生产。
 - 隧道进程停止或电脑休眠会导致回调不可达。
 - 当前公网入口实例使用 `NODE_ENV=production`，不挂载 `/dev/simulate`，避免模拟接口暴露；真实回调仍必须通过签名校验和解密。
-- 本机出口 IP（企微 API 调用方）当前为 `15.152.191.164`，可能变化；需在企业可信 IP 中配置。隧道本身不改变该出口 IP。
+- 本机出口 IP（企微 API 调用方）在 2026-12-31 15:00 核对为 `117.64.68.240`（较 2026-12-30 的 `15.152.191.164` 已变化）；需在企业可信 IP 中配置当前值。隧道本身不改变该出口 IP。
 - Cloudflare 边缘终止 TLS，能看到回调请求的元数据及密文；本机到企微/模型的出站请求不经过隧道。
-- 已知 Quick Tunnel DNS 发布延迟；若需要稳定入口，应升级 Named Tunnel 或使用公网服务器部署。
+- 已知 Quick Tunnel DNS 发布延迟与创建限流（HTTP 429）；若需要稳定入口，应升级 Named Tunnel 或使用公网服务器部署。
 
 ### 8.4 Named Tunnel 升级路径（待采用）
 
@@ -243,9 +245,10 @@ npm run build
 - `GET /healthz` → `{"status":"ok"}`。
 - `POST /dev/simulate` 中文消息 → `{"reply":"[MOCK] 收到：你好，我想咨询一下"}`。
 - 模拟模式下 `/webhooks/wecom/kf` → 404。
-- 3100 公网入口实例：`/healthz` 200、`/dev/simulate` 404、企微未启用时回调 404。
+- 3100 公网入口实例：2026-12-30 验证过 `/healthz` 200、`/dev/simulate` 404、企微未启用时回调 404。
+- 2026-12-31 重启 3100 真实模式实例（Mock 模型）：`/healthz` 200、`/dev/simulate` 404、无参数回调 GET 400；本地回调路由已激活，公网回调待隧道恢复。
 
-真实微信客服端到端联调尚未完成，依赖企微后台管理员配置、凭据和公网回调 URL。
+真实微信客服端到端联调尚未完成，当前阻塞为 Quick Tunnel 429 限流；之后还需企微后台完成回调 URL 保存、企业可信 IP、可调用接口应用和 API 管理测试客服账号。
 
 ## 11. 已知限制与技术债
 
@@ -254,7 +257,7 @@ npm run build
 - 不自动重试网络错误/5xx，不处理发送失败事件，不做投递确认。
 - 仅支持纯文本、单轮、Mock/OpenAI 兼容同步对话；无业务提示词和输出策略。
 - 无后台管理界面、无监控告警、无生产部署脚本和 HTTPS 终止配置。
-- 临时隧道不是生产入口；Quick Tunnel 存在域名发布延迟和随机域名问题。
+- 临时隧道不是生产入口；Quick Tunnel 存在域名发布延迟、创建限流（HTTP 429）和随机域名问题。
 
 后续建议按优先级：
 
@@ -273,5 +276,6 @@ npm run build
 | 2026-12-30 | TD-004 | 模型层采用 `mock` 与 OpenAI 兼容双实现，当前先用 Mock 联调企微 | 不买 API 也能验证真实微信收发；实际模型选型待定 |
 | 2026-12-30 | TD-005 | 引入 Cloudflare Tunnel 作为临时公网回调入口：本机用户目录安装 `cloudflared`，当前采用 Quick Tunnel（HTTP/2）指向 `127.0.0.1:3100` | 本地无公网 IP/域名时可获得临时 HTTPS；Named Tunnel 因缺少账号/域名尚未启用，属于后续升级方向 |
 | 2026-12-30 | TD-006 | 公网入口使用独立进程（`NODE_ENV=production`、3100 端口），与 3000 端口本地 Mock 开发实例分离 | 避免将 `/dev/simulate` 暴露到公网；真实回调只经 3100 进入。属于首轮联调的临时拓扑 |
+| 2026-12-31 | TD-007 | 记录企业微信后台的强制配置依赖并重排接入步骤：配置接收消息服务器 URL/可信域名 → 企业可信 IP → 可调用接口的应用 → API 管理的客服账号 | 后台实际校验导致“先选可调用应用”会提示未配置可信 IP，而可信 IP 又要求先有接收 URL/可信域名；接入指南已据此调整 |
 
 后续新增技术变更时，按相同格式追加记录，并同步更新本文相关章节。
