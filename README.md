@@ -4,7 +4,7 @@
 
 当前版本是薄 MVP：先打通 **收到客户文本 → 调用模型 → 通过微信客服回复** 的最短链路，并提供本地模拟接口，方便在没有企业微信凭据、没有购买模型 API 时验证。
 
-产品方向与首版边界见 [PRODUCT_DESIGN.md](./PRODUCT_DESIGN.md)；技术架构、运行拓扑和变更记录见 [TECHNICAL_DESIGN.md](./TECHNICAL_DESIGN.md)；真实接入前的后台配置见 [微信客服接入指南](./docs/wecom-kf-setup.md)。
+当前进度、阻塞点和下一步方向先看 [HANDOFF.md](./HANDOFF.md)。产品方向与首版边界见 [PRODUCT_DESIGN.md](./PRODUCT_DESIGN.md)；技术架构、运行拓扑和变更记录见 [TECHNICAL_DESIGN.md](./TECHNICAL_DESIGN.md)；真实接入前的后台配置见 [微信客服接入指南](./docs/wecom-kf-setup.md)。
 
 ## 当前功能
 
@@ -208,6 +208,7 @@ npx --yes skills@1.13.1 update
 ├── test/
 ├── docs/
 ├── .agents/skills/       # Matt Pocock Agent Skills（39 个，AI 工具使用）
+├── HANDOFF.md            # 跨会话交接文档
 ├── .env.example
 ├── PRODUCT_DESIGN.md
 ├── TECHNICAL_DESIGN.md
